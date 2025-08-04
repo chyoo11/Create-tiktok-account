@@ -295,7 +295,143 @@ def verify_tiktok_email(session: requests.Session, email: str, code: str, birthd
     resp = session.post(url, params=params, data=payload, headers=headers)
     resp.raise_for_status()
     return resp.json()
-   
+
+
+def get_user_id(session: requests.Session, username: str, session_key: str, x_tt_token: str, params: dict) -> str | None:
+    """Get user ID by username"""
+    url = "https://api16-normal-c-alisg.tiktokv.com/aweme/v1/discover/search/"
+    
+    search_params = params.copy()
+    search_params.update({
+        "keyword": username,
+        "search_source": "normal_search",
+        "search_id": str(random.randint(10**17, 10**18)),
+        "query_correct_type": "1",
+        "is_filter_search": "0",
+        "from_groups_list": "0",
+        "search_scene": "user",
+        "count": "10",
+        "cursor": "0",
+        "search_type": "1"
+    })
+    
+    cookies = {
+        "sessionid": session_key,
+        "install_id": params.get("iid", ""),
+        "ttreq": "1$" + str(random.randint(10**15, 10**16))
+    }
+    session.cookies.update(cookies)
+    
+    payload = {
+        "keyword": username,
+        "search_source": "normal_search",
+        "search_scene": "user",
+        "cursor": "0",
+        "count": "10"
+    }
+    
+    m = SignerPy.sign(params=search_params, payload=payload, cookie=cookies)
+    
+    headers = {
+        'User-Agent': "com.zhiliaoapp.musically/2023708050 (Linux; U; Android 9; en_GB; NE2211; Build/SKQ1.220617.001;tt-ok/3.12.13.16)",
+        'Connection': "Keep-Alive",
+        'Accept-Encoding': "gzip",
+        'X-SS-STUB': m['x-ss-stub'],
+        'X-SS-REQ-TICKET': m['x-ss-req-ticket'],
+        'X-Tt-Token': x_tt_token,
+        'sessionid': session_key,
+        'X-Ladon': m['x-ladon'],
+        'X-Khronos': m['x-khronos'],
+        'X-Argus': m['x-argus'],
+        'X-Gorgon': m['x-gorgon'],
+    }
+    
+    try:
+        resp = session.get(url, params=search_params, headers=headers)
+        resp.raise_for_status()
+        data = resp.json()
+        
+        # Search for the exact username in user list
+        user_list = data.get("user_list", [])
+        for user in user_list:
+            user_info = user.get("user_info", {})
+            if user_info.get("unique_id", "").lower() == username.lower():
+                return user_info.get("uid")
+                
+        print(f"[-] User '{username}' not found in search results")
+        return None
+        
+    except Exception as e:
+        print(f"[-] Error searching for user: {e}")
+        return None
+
+
+def follow_user(session: requests.Session, user_id: str, session_key: str, x_tt_token: str, params: dict) -> bool:
+    """Follow a user by their user ID"""
+    url = "https://api16-normal-c-alisg.tiktokv.com/aweme/v1/commit/follow/user/"
+    
+    follow_params = params.copy()
+    follow_params.update({
+        "type": "1",
+        "user_id": user_id,
+        "channel_id": "0",
+        "from": "0",
+        "from_pre": "0"
+    })
+    
+    cookies = {
+        "sessionid": session_key,
+        "install_id": params.get("iid", ""),
+        "ttreq": "1$" + str(random.randint(10**15, 10**16))
+    }
+    session.cookies.update(cookies)
+    
+    payload = {
+        "type": "1",
+        "user_id": user_id,
+        "channel_id": "0",
+        "from": "0",
+        "from_pre": "0"
+    }
+    
+    m = SignerPy.sign(params=follow_params, payload=payload, cookie=cookies)
+    
+    headers = {
+        'User-Agent': "com.zhiliaoapp.musically/2023708050 (Linux; U; Android 9; en_GB; NE2211; Build/SKQ1.220617.001;tt-ok/3.12.13.16)",
+        'Connection': "Keep-Alive",
+        'Accept-Encoding': "gzip",
+        'Content-Type': "application/x-www-form-urlencoded; charset=UTF-8",
+        'X-SS-STUB': m['x-ss-stub'],
+        'X-SS-REQ-TICKET': m['x-ss-req-ticket'],
+        'X-Tt-Token': x_tt_token,
+        'sessionid': session_key,
+        'X-Ladon': m['x-ladon'],
+        'X-Khronos': m['x-khronos'],
+        'X-Argus': m['x-argus'],
+        'X-Gorgon': m['x-gorgon'],
+    }
+    
+    try:
+        resp = session.post(url, params=follow_params, data=payload, headers=headers)
+        resp.raise_for_status()
+        data = resp.json()
+        
+        # Check if follow was successful
+        if data.get("status_code") == 0:
+            follow_status = data.get("follow_status", 0)
+            if follow_status == 1:
+                return True
+            else:
+                print(f"[-] Follow failed. Follow status: {follow_status}")
+                return False
+        else:
+            print(f"[-] API error: {data.get('status_msg', 'Unknown error')}")
+            return False
+            
+    except Exception as e:
+        print(f"[-] Error following user: {e}")
+        return False
+
     
 
 # ===== التدفق الرئيسي =====
@@ -341,13 +477,34 @@ if __name__ == "__main__":
         # 6) حفظ معلومات الحساب في ملف
         data = resp_verify.get("data", {})
         session_key = data.get("session_key")
-        x_tt_token = data.get("token") or full_headers.get("X-Tt-Token")        
+        x_tt_token = data.get("token")
         username = data.get("name")
-        if session_key:
+        
+        if session_key and x_tt_token:
             with open("accounts.txt", "a") as f:
                 f.write(f"{email}:{password}:{username}\n")
             with open("session.txt", "a") as f:
-                f.write(f"{session_key}:{X-Tt-Token}:{token}\n")
-            print(f"[+] Success! Account saved: {username}")
+                f.write(f"{session_key}:{x_tt_token}:{token}\n")
+            print(f"Success! Account created: {username}")
+            
+            # 7) Follow the target user
+            target_username = "chyo.1"  # Replace with your desired username
+            print(f"[*] Attempting to follow {target_username}...")
+            
+            # Get user ID for the target username
+            user_id = get_user_id(session, target_username, session_key, x_tt_token, params)
+            if user_id:
+                print(f"[+] Found user ID: {user_id}")
+                
+                # Attempt to follow the user
+                if follow_user(session, user_id, session_key, x_tt_token, params):
+                    print(f"[+] Successfully followed {target_username}!")
+                else:
+                    print(f"[-] Failed to follow {target_username}")
+            else:
+                print(f"[-] Could not find user ID for {target_username}")
+            
+            print("[*] Waiting 5 seconds before next account...")
+            time.sleep(5)
         else:
             print("[-] Registration failed or blocked by IP.")
